@@ -19,6 +19,17 @@
   ok
 }
 
+# ---- internal: treat aliased coefficients as zero ----------------------------
+# A rank-deficient column gets an NA coefficient from the fit -- e.g. pb(x)
+# already carries a linear x, so a separate x main effect (or an x:f interaction
+# introduced by x*f) is redundant. Zeroing them reproduces predict()'s handling,
+# which drops aliased columns; left as NA a single one would make every fitted
+# parameter NA for every row.
+.zap_aliased <- function(b) {
+  b[is.na(b)] <- 0
+  b
+}
+
 # ---- internal: data-free link-scale linear predictor for one parameter -------
 # Rebuilds parameter `p`'s link-scale predictor on `newdata` WITHOUT the original
 # fitting data, dropping `drop.term`. The parametric part is aligned to coef() BY NAME
@@ -54,14 +65,15 @@
   pfo <- if (length(param_lab)) stats::reformulate(param_lab) else ~1
   mf  <- stats::model.frame(pfo, newdata, na.action = stats::na.pass)
   Xp  <- stats::model.matrix(pfo, mf)
-  lp  <- as.numeric(Xp %*% cf[colnames(Xp)])
+  bp  <- .zap_aliased(cf[colnames(Xp)])
+  lp  <- as.numeric(Xp %*% bp)
 
   # pb() smooths: linear part (coef * x) + stored nonlinear interpolation
   for (lab in pb_lab) {
     vars <- all.vars(str2lang(lab))
     if (!is.null(drop.term) && drop.term %in% vars) next   # pb on the batch var -> dropped
     v  <- vars[1]
-    lp <- lp + cf[[lab]] * newdata[[v]] +
+    lp <- lp + .zap_aliased(cf[[lab]]) * newdata[[v]] +
       gamlss::getSmo(object, p, which = match(lab, sm))$fun(newdata[[v]])
   }
 
